@@ -19,6 +19,7 @@ on:
 jobs:
   deploy:
     runs-on: ubuntu-22.04
+    timeout-minutes: 300
     environment: AutoRead  # 指定环境
 
     steps:
@@ -50,10 +51,17 @@ jobs:
         TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
         TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         SERVERCHAN_SPT:  ${{ secrets.SERVERCHAN_SPT }}
-        READ_NUM: ${{ vars.READ_NUM }}  # 使用 Repository Variables
+        READ_NUM: '120'  # 每轮 120 次 = 60 分钟
 
       run: |
-        python main.py
+        for i in 1 2 3; do
+          echo "===== 第 $i 轮阅读（60 分钟）====="
+          python main.py || echo "本轮阅读失败，休息后继续下一轮"
+          if [ "$i" -lt 3 ]; then
+            echo "休息 20 分钟..."
+            sleep 1200
+          fi
+        done
 
   keepalive-job:
     name: Keepalive Workflow
