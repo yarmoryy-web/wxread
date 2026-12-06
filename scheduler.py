@@ -1,10 +1,9 @@
 import os
 import sys
+import time
 import logging
 import subprocess
-from datetime import datetime
-from apscheduler.schedulers.blocking import BlockingScheduler
-from apscheduler.triggers.cron import CronTrigger
+from datetime import datetime, timedelta
 
 # 配置日志输出到标准输出
 logging.basicConfig(
@@ -13,52 +12,39 @@ logging.basicConfig(
     handlers=[logging.StreamHandler(sys.stdout)]
 )
 
+# 每轮阅读次数：每次请求计 30 秒，120 次 = 60 分钟
+READ_NUM = int(os.getenv("READ_NUM") or 120)
+# 每轮读完后的休息分钟数
+REST_MINUTES = int(os.getenv("REST_MINUTES") or 20)
+
 def run_job():
-    logging.info("开始执行定时阅读任务...")
+    logging.info(f"开始执行阅读任务（本轮 {READ_NUM} 次，约 {READ_NUM * 0.5:.0f} 分钟）...")
+    env = dict(os.environ)
+    env["READ_NUM"] = str(READ_NUM)
     try:
         # 以子进程运行 main.py，以保持运行环境的独立和纯净
         subprocess.run(
             [sys.executable, "main.py"],
             capture_output=False,
-            check=True
+            check=True,
+            env=env,
         )
-        logging.info("定时阅读任务执行成功。")
+        logging.info("本轮阅读任务执行成功。")
+        return True
     except subprocess.CalledProcessError as e:
-        logging.error(f"定时任务执行失败，退出码：{e.returncode}")
+        logging.error(f"本轮阅读任务执行失败，退出码：{e.returncode}")
+        return False
     except Exception as e:
         logging.error(f"运行任务时发生异常: {e}")
+        return False
 
 if __name__ == "__main__":
-    cron_schedule = os.getenv("CRON_SCHEDULE", "0 1 * * *")
-    timezone = os.getenv("TZ", "Asia/Shanghai")
-    
-    logging.info(f"使用时区: {timezone}")
-    logging.info(f"解析定时规则 (CRON_SCHEDULE): {cron_schedule}")
-    
-    try:
-        # 将 cron 表达式解析为 CronTrigger 参数
-        # 标准 cron 格式为: 分 时 日 月 周
-        fields = cron_schedule.strip().split()
-        if len(fields) != 5:
-            raise ValueError(f"无效的 cron 表达式，必须包含 5 个字段: {cron_schedule}")
-            
-        trigger = CronTrigger(
-            minute=fields[0],
-            hour=fields[1],
-            day=fields[2],
-            month=fields[3],
-            day_of_week=fields[4],
-            timezone=timezone
-        )
-        
-        scheduler = BlockingScheduler()
-        scheduler.add_job(run_job, trigger)
-        
-        # 计算下一次运行时间并记录日志
-        next_run = trigger.get_next_fire_time(None, datetime.now(trigger.timezone))
-        logging.info(f"调度器已启动。下一次任务执行时间: {next_run}")
-        
-        scheduler.start()
-    except Exception as e:
-        logging.critical(f"启动调度器失败: {e}")
-        sys.exit(1)
+    logging.info(f"循环阅读模式：每轮读 {READ_NUM * 0.5:.0f} 分钟，休息 {REST_MINUTES} 分钟后继续。")
+    cycle = 0
+    while True:
+        cycle += 1
+        logging.info(f"===== 第 {cycle} 轮 =====")
+        run_job()
+        next_time = datetime.now() + timedelta(minutes=REST_MINUTES)
+        logging.info(f"休息 {REST_MINUTES} 分钟，下一轮预计 {next_time.strftime('%Y-%m-%d %H:%M:%S')} 开始。")
+        time.sleep(REST_MINUTES * 60)
